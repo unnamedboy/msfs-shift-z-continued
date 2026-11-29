@@ -88,7 +88,7 @@ function createPanel(simVar, stored = null, { storageReady = true, readyEvent = 
   const reply = (result, id = Number(/^id=(\d+);/.exec(wasmCalls.at(-1)[1])[1])) =>
     events.get('SHIFT_Z_CONTINUED_KEYS_STATUS')(JSON.stringify({ id, result }));
   return { panel, text, root, config, docListeners, events, saved, button, find, key, wasmCalls, context, reply,
-    busReady: () => busReady(), storageReady: makeStorageReady, cleared: () => cleared };
+    busReady: () => busReady(), storageReady: makeStorageReady, storage, cleared: () => cleared };
 }
 const sim = {
   GetSimVarValue(name) { return { 'PLANE LATITUDE': 51.964833, 'PLANE LONGITUDE': 4.465667,
@@ -395,6 +395,25 @@ test('the saved keys and the watch setting are sent once the bus and the saved s
   assert.equal(attached.saved.length, 0, 'the write did not reach the storage');
   attached.storageReady();
   assert.equal(attached.saved.at(-1).fields.lat, false);
+});
+
+test('after the wait, settings that became readable without the ready event are loaded, not overwritten', () => {
+  const stored = JSON.stringify({ keys: { cycle: { mods: ['alt'], key: 'X' }, config: { mods: [], key: 'F9' } },
+    fields: { lat: false } });
+  const silent = createPanel(sim, stored, { storageReady: false });
+  silent.panel.connectedAt -= 6000;
+  silent.storage.ready = true;  // attached, but the event has not come
+  silent.busReady();
+  assert.match(silent.wasmCalls.at(-1)[1], /;cycle=VK_LMENU\+X/, 'the saved keys are sent, not the defaults');
+  assert.equal(silent.panel.storageLoaded, true);
+
+  const saving = createPanel(sim, stored, { storageReady: false });
+  saving.panel.connectedAt -= 6000;
+  saving.storage.ready = true;
+  saving.panel.setConfigMode(true);
+  saving.button('Longitude').fire('click');
+  assert.equal(saving.saved.length, 0, 'nothing is written over the saved settings');
+  assert.deepEqual([saving.panel.settings.fields.lat, saving.panel.settings.fields.lon], [false, true]);
 });
 
 test('an unconfirmed sync is sent again after a pause, three times at most', () => {

@@ -20,6 +20,8 @@ struct FakeSim {
     DWORD packet = 0;
     bool failOpen = false, failSubscribe = false;
     int failMapInputs = 0;  // the next n input mappings fail at once
+    bool failClear = false;  // clearing the input group fails at once and leaves the mappings in place
+    int failMapNames = 0;    // the next n command name mappings fail at once
     std::string rejectDefinition;
     std::string rejectName;  // a watched command name the sim does not know
     std::vector<std::string> inputs;                 // input definitions currently mapped
@@ -46,6 +48,7 @@ int SimConnect_CallDispatch(HANDLE, DispatchProc proc, void*) { sim.dispatch = p
 int SimConnect_Close(HANDLE) { ++sim.closed; return S_OK; }
 int SimConnect_MapClientEventToSimEvent(HANDLE, SIMCONNECT_CLIENT_EVENT_ID event, const char* name) {
     const DWORD id = send();
+    if (name && *name && sim.failMapNames > 0) { --sim.failMapNames; return E_FAIL; }
     if (name && *name) sim.watched[name] = event;
     if (name && sim.rejectName == name) {
         SIMCONNECT_RECV_EXCEPTION error{}; error.dwID = SIMCONNECT_RECV_ID_EXCEPTION; error.dwException = 7; error.dwSendID = id;
@@ -72,7 +75,12 @@ int SimConnect_MapInputEventToClientEvent_EX1(HANDLE, SIMCONNECT_INPUT_GROUP_ID,
 }
 int SimConnect_SetInputGroupPriority(HANDLE, SIMCONNECT_INPUT_GROUP_ID, DWORD) { send(); return S_OK; }
 int SimConnect_SetInputGroupState(HANDLE, SIMCONNECT_INPUT_GROUP_ID, DWORD) { send(); return S_OK; }
-int SimConnect_ClearInputGroup(HANDLE, SIMCONNECT_INPUT_GROUP_ID) { send(); sim.inputs.clear(); return S_OK; }
+int SimConnect_ClearInputGroup(HANDLE, SIMCONNECT_INPUT_GROUP_ID) {
+    send();
+    if (sim.failClear) return E_FAIL;
+    sim.inputs.clear();
+    return S_OK;
+}
 int SimConnect_GetLastSentPacketID(HANDLE, DWORD* id) { *id = sim.packet; return S_OK; }
 int SimConnect_RequestSystemState(HANDLE, SIMCONNECT_DATA_REQUEST_ID request, const char* state) {
     send(); assert(std::string(state) == "Sim" && request != 0); sim.answers.push_back({{}, request}); return S_OK;
@@ -291,12 +299,13 @@ void testModule() {
     // A key change is answered only after SimConnect has processed it. An unknown watched name, rejected in
     // the same request before the key mappings, does not count against the key change.
     sim.rejectName = "SLEW_TOGGLE";
+    sim.failMapNames = 1;  // one name mapping fails at once; it is mapped again when the watch next starts
     request("id=1;watch=1;" + kAltXF9);
     sim.rejectName.clear();
     assert(mapped("VK_LMENU+X") && !mapped("VK_LSHIFT+Z") && last(kKeysStatusMessageName).empty());
     deliver();
     assert(last(kKeysStatusMessageName) == "{\"id\":1,\"result\":\"applied\"}");
-    assert(sim.watched.size() == shiftz::kWatchedCommandCount && sim.watched.count("AUTORUDDER_TOGGLE"));
+    assert(sim.watched.size() == shiftz::kWatchedCommandCount - 1 && sim.watched.count("AUTORUDDER_TOGGLE"));
     assert(sim.watchGroups.size() == kWatchGroupCount);
 
     // Only the newest of two quick requests is answered, and an exception for the older one does not fail it.
@@ -331,6 +340,14 @@ void testModule() {
     sim.rejectDefinition.clear();
     assert(last(kKeysStatusMessageName) == "{\"id\":4,\"result\":\"failed\"}");
     assert(mapped("VK_LMENU+X") && mapped("VK_F9") && !mapped("VK_LCONTROL+P") && !mapped("VK_LSHIFT+Z"));
+
+    // When the old keys cannot be cleared, the new ones are not mapped and the change fails.
+    sim.failClear = true;
+    request("id=30;watch=1;" + kCtrlP);
+    deliver();
+    sim.failClear = false;
+    assert(last(kKeysStatusMessageName) == "{\"id\":30,\"result\":\"failed\"}");
+    assert(mapped("VK_LMENU+X") && !mapped("VK_LCONTROL+P"));
 
     // A call that fails at once also restores the previous keys.
     sim.failMapInputs = 1;
@@ -368,7 +385,8 @@ void testModule() {
     frames(15);
     assert(count(kConflictMessageName) == reports);
 
-    // The watch can be turned on again: the events go back into their groups and conflicts are reported.
+    // The watch can be turned on again: the events go back into their groups, the name that failed to map
+    // is mapped now, and conflicts are reported.
     request("id=10;watch=1;" + kCtrlP);
     deliver();
     assert(sim.watchGroups.size() == kWatchGroupCount && sim.watched.size() == shiftz::kWatchedCommandCount);
@@ -381,6 +399,7 @@ void testModule() {
     event(kCycleDownEvent); event(slew); event(kCycleUpEvent);
     frames(15);
     assert(count(kConflictMessageName) == reports + 1);
+
 
 
     // FPS goes to JS about four times a second; a PauseFrame after a Frame does not count the frame twice.

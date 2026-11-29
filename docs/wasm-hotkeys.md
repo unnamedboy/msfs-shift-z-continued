@@ -33,16 +33,18 @@ while the player's own change is waiting (they come from the keys pressed during
 change cannot start until then. The panel sends
 its saved keys and the watch setting once the bus is up and the saved settings are readable (they can read as missing before
 `dataStorageReady`; without that event it waits 5 s, and until then nothing is saved, so defaults never
-replace the saved settings); if WASM rejects them it falls back to the defaults. A rejected change needs nothing more, because
+replace the saved settings; after the wait the storage is read again before each send or write, and settings found
+then are loaded instead of overwritten); if WASM rejects them it falls back to the defaults. A rejected change needs nothing more, because
 WASM has put back the keys it last confirmed (if those are not the saved keys, because their own send was
 still unanswered, the saved keys are sent again). When the player's change is not answered within 3 s, the panel sends the
 saved keys again, because WASM may apply the change anyway (a late answer). A send of the saved keys that is not confirmed is repeated after 3 s, three attempts at most; a
 call that fails counts as not confirmed, and only a rejection (`failed` or `invalid`) makes the panel try the
 defaults, once per rejected attempt. After the third attempt the card says the default keys may be in use.
 
-WASM maps the new keys at once and answers after SimConnect has processed them: an invalid input string is
+WASM clears the old keys (if that call fails, the change fails and nothing new is mapped), maps the new keys at once and answers after SimConnect has processed them: an invalid input string is
 reported later as an exception, not as a failed call. A `SimConnect_RequestSystemState` sent after the
-mappings is answered after any such exception; on an exception for a later packet the previous keys are mapped
+mappings is expected to be answered after any such exception, because SimConnect handles one client's packets
+in order (the SDK does not promise this; see the simulator checks); on an exception for a later packet the previous keys are mapped
 again and the answer is `failed`. Only the newest request is answered.
 
 ## Conflict detection

@@ -213,6 +213,14 @@ class ShiftZContinued extends UIElement {
     return this.storageLoaded || Date.now() - this.connectedAt >= STORAGE_WAIT_MS;
   }
 
+  // After the wait the storage is read again before anything is sent or written: if it holds settings by
+  // now (its ready event was missed or is still coming), they are loaded instead of being replaced.
+  loadLateStorage() {
+    if (this.storageLoaded) return;
+    const saved = this.readStoredSettings();
+    if (typeof saved === 'string' && saved.length > 0) this.onStorageReady();
+  }
+
   requestSync() {
     this.synced = false;
     this.syncTries = 0;
@@ -226,6 +234,8 @@ class ShiftZContinued extends UIElement {
     if (this.synced || !this.busConnected || this.keyRequest || !this.settingsKnown()) return;
     if (this.syncTries >= MAX_SYNC_TRIES) return;
     if (this.syncTries > 0 && Date.now() - this.syncSentAt < KEYS_TIMEOUT_MS) return;
+    this.loadLateStorage();
+    if (this.synced || this.keyRequest) return;  // loading the saved settings may have sent them already
     this.syncSentAt = Date.now();
     this.synced = true;
     if (!this.sendKeys(this.settings.keys, 'sync')) this.synced = false;
@@ -235,8 +245,13 @@ class ShiftZContinued extends UIElement {
   saveSettings() {
     this.unsaved = !this.settingsKnown();
     if (this.unsaved) return;
+    const loaded = this.storageLoaded;
+    this.loadLateStorage();
+    if (!loaded && this.storageLoaded) return;  // the saved settings replaced the change
     try {
       if (typeof SetStoredData === 'function') SetStoredData(SETTINGS_KEY, JSON.stringify(this.settings));
+      // A write that can be read back shows the storage is attached: what it holds now is ours.
+      if (!this.storageLoaded && this.readStoredSettings()) this.storageLoaded = true;
     } catch (_) {
       // Settings still apply for this session.
     }

@@ -142,8 +142,8 @@ bool mapHotkeys(const shiftz::HotkeySet& keys) {
 bool remapHotkeys(const shiftz::HotkeySet& keys) {
     cycleKeyDown = false;
     configKeyDown = false;
-    SimConnect_ClearInputGroup(connection, kHotkeyInputGroup);
-    return mapHotkeys(keys);
+    // If the old mappings could not be cleared, adding the new ones would leave both sets working.
+    return SimConnect_ClearInputGroup(connection, kHotkeyInputGroup) == S_OK && mapHotkeys(keys);
 }
 
 void restoreHotkeys() {
@@ -153,7 +153,7 @@ void restoreHotkeys() {
 void setWatching(bool on) {
     if (on == watching) return;
     watching = on;
-    bool ok = true;
+    bool ok = true, mapOk = true;
     if (!on) {
         for (size_t group = 0; group < kWatchGroupCount; ++group) {
             ok = SimConnect_ClearNotificationGroup(
@@ -167,12 +167,13 @@ void setWatching(bool on) {
     for (size_t i = 0; i < shiftz::kWatchedCommandCount; ++i) {
         const auto event = static_cast<SIMCONNECT_CLIENT_EVENT_ID>(kWatchFirstEvent + i);
         if (!watchMapped) {
-            ok = SimConnect_MapClientEventToSimEvent(connection, event, shiftz::kWatchedCommands[i]) == S_OK && ok;
+            mapOk = SimConnect_MapClientEventToSimEvent(connection, event, shiftz::kWatchedCommands[i]) == S_OK && mapOk;
         }
         const auto group = static_cast<SIMCONNECT_NOTIFICATION_GROUP_ID>(kWatchFirstGroup + i / kWatchGroupSize);
         ok = SimConnect_AddClientEventToNotificationGroup(connection, group, event) == S_OK && ok;
     }
-    watchMapped = true;
+    watchMapped = mapOk;  // after a failed call the names are mapped again when the watch is next turned on
+    ok = ok && mapOk;
     for (size_t group = 0; group < kWatchGroupCount; ++group) {
         ok = SimConnect_SetNotificationGroupPriority(connection,
                  static_cast<SIMCONNECT_NOTIFICATION_GROUP_ID>(kWatchFirstGroup + group),
