@@ -44,7 +44,7 @@ defaults, once per rejected attempt. After the third attempt the card says the d
 WASM clears the old keys (if that call fails, the change fails and nothing new is mapped), maps the new keys at once and answers after SimConnect has processed them: an invalid input string is
 reported later as an exception, not as a failed call. A `SimConnect_RequestSystemState` sent after the
 mappings is expected to be answered after any such exception, because SimConnect handles one client's packets
-in order (the SDK does not promise this; see the simulator checks); on an exception for a later packet the previous keys are mapped
+in order (the SDK does not promise this; simulator check 8 covers it); on an exception for a later packet the previous keys are mapped
 again and the answer is `failed`. Only the newest request is answered.
 
 ## Conflict detection
@@ -99,6 +99,9 @@ Run with the package installed and without changing the MSFS bindings; copy the 
    applies, the display steps once per press, and the card warns about AUTORUDDER_TOGGLE. Change it back.
 6. Press Ignore: the console shows `Key conflict watch off.` and the bound key no longer opens the card.
 7. Main Menu → new flight and an MSFS restart keep keys, items, units and position.
+8. Rejected keys, with a test build whose F12 maps to the invalid name `VK_NOT_A_KEY`: choosing F12 shows
+   "MSFS did not accept the new key", the console shows `The sim rejected the new keys; previous keys
+   restored.`, and Shift+Z still cycles. Checked on 2026-11-29 (Seneca V).
 
 Simulator test history (twelve rounds on A310, ATR 72-600, 787-10 and A320neo v2) is in the git history of
 `docs/experimental-wasm-hotkey.md`.
