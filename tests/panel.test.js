@@ -407,13 +407,23 @@ test('after the wait, settings that became readable without the ready event are 
   assert.match(silent.wasmCalls.at(-1)[1], /;cycle=VK_LMENU\+X/, 'the saved keys are sent, not the defaults');
   assert.equal(silent.panel.storageLoaded, true);
 
+  // Readable before the next update: loaded then, and a later change is saved on top of them.
+  const updated = createPanel(sim, stored, { storageReady: false });
+  updated.panel.connectedAt -= 6000;
+  updated.storage.ready = true;
+  updated.panel.setConfigMode(true);
+  updated.button('Longitude').fire('click');
+  assert.deepEqual([updated.saved.at(-1).fields.lat, updated.saved.at(-1).fields.lon], [false, false]);
+
+  // Readable just before a change is written: the change is dropped and nothing is written over them.
   const saving = createPanel(sim, stored, { storageReady: false });
   saving.panel.connectedAt -= 6000;
-  saving.storage.ready = true;
   saving.panel.setConfigMode(true);
+  saving.storage.ready = true;
   saving.button('Longitude').fire('click');
   assert.equal(saving.saved.length, 0, 'nothing is written over the saved settings');
   assert.deepEqual([saving.panel.settings.fields.lat, saving.panel.settings.fields.lon], [false, true]);
+  assert.equal(saving.panel.storageLoaded, true);
 });
 
 test('an unconfirmed sync is sent again after a pause, three times at most', () => {

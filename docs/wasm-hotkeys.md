@@ -33,8 +33,8 @@ while the player's own change is waiting (they come from the keys pressed during
 change cannot start until then. The panel sends
 its saved keys and the watch setting once the bus is up and the saved settings are readable (they can read as missing before
 `dataStorageReady`; without that event it waits 5 s, and until then nothing is saved, so defaults never
-replace the saved settings; after the wait the storage is read again before each send or write, and settings found
-then are loaded instead of overwritten); if WASM rejects them it falls back to the defaults. A rejected change needs nothing more, because
+replace the saved settings; after the wait the storage is read again on every update, settings found then are loaded
+as the ready event would load them, and nothing is written over them); if WASM rejects them it falls back to the defaults. A rejected change needs nothing more, because
 WASM has put back the keys it last confirmed (if those are not the saved keys, because their own send was
 still unanswered, the saved keys are sent again). When the player's change is not answered within 3 s, the panel sends the
 saved keys again, because WASM may apply the change anyway (a late answer). A send of the saved keys that is not confirmed is repeated after 3 s, three attempts at most; a
@@ -114,6 +114,9 @@ Simulator test history (twelve rounds on A310, ATR 72-600, 787-10 and A320neo v2
 - The panel width covers 16:9 screens. Ultrawide screens are untested (the text may not reach the right
   edge), and so are narrower ones such as 16:10 or 4:3 (the panel may be wider than the screen).
 - Ignore cannot be undone from the settings.
+- When the storage stays silent for 5 s, a write that can be read back is taken as proof the storage is
+  attached. If the sim kept such writes apart until its ready event, a later write could replace the saved
+  settings; this has not been checked in the sim.
 - A second press of the same key within 0.35 s is not judged, and a command that arrives after the first
   press but close to the second is then reported for neither.
 - When the other key is pressed 0.35 to 0.45 s after a press, a command between the two can be reported for

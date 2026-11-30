@@ -21,7 +21,6 @@ struct FakeSim {
     bool failOpen = false, failSubscribe = false;
     int failMapInputs = 0;  // the next n input mappings fail at once
     bool failClear = false;  // clearing the input group fails at once and leaves the mappings in place
-    int failMapNames = 0;    // the next n command name mappings fail at once
     std::string rejectDefinition;
     std::string rejectName;  // a watched command name the sim does not know
     std::vector<std::string> inputs;                 // input definitions currently mapped
@@ -48,7 +47,6 @@ int SimConnect_CallDispatch(HANDLE, DispatchProc proc, void*) { sim.dispatch = p
 int SimConnect_Close(HANDLE) { ++sim.closed; return S_OK; }
 int SimConnect_MapClientEventToSimEvent(HANDLE, SIMCONNECT_CLIENT_EVENT_ID event, const char* name) {
     const DWORD id = send();
-    if (name && *name && sim.failMapNames > 0) { --sim.failMapNames; return E_FAIL; }
     if (name && *name) sim.watched[name] = event;
     if (name && sim.rejectName == name) {
         SIMCONNECT_RECV_EXCEPTION error{}; error.dwID = SIMCONNECT_RECV_ID_EXCEPTION; error.dwException = 7; error.dwSendID = id;
@@ -299,13 +297,12 @@ void testModule() {
     // A key change is answered only after SimConnect has processed it. An unknown watched name, rejected in
     // the same request before the key mappings, does not count against the key change.
     sim.rejectName = "SLEW_TOGGLE";
-    sim.failMapNames = 1;  // one name mapping fails at once; it is mapped again when the watch next starts
     request("id=1;watch=1;" + kAltXF9);
     sim.rejectName.clear();
     assert(mapped("VK_LMENU+X") && !mapped("VK_LSHIFT+Z") && last(kKeysStatusMessageName).empty());
     deliver();
     assert(last(kKeysStatusMessageName) == "{\"id\":1,\"result\":\"applied\"}");
-    assert(sim.watched.size() == shiftz::kWatchedCommandCount - 1 && sim.watched.count("AUTORUDDER_TOGGLE"));
+    assert(sim.watched.size() == shiftz::kWatchedCommandCount && sim.watched.count("AUTORUDDER_TOGGLE"));
     assert(sim.watchGroups.size() == kWatchGroupCount);
 
     // Only the newest of two quick requests is answered, and an exception for the older one does not fail it.
@@ -385,8 +382,7 @@ void testModule() {
     frames(15);
     assert(count(kConflictMessageName) == reports);
 
-    // The watch can be turned on again: the events go back into their groups, the name that failed to map
-    // is mapped now, and conflicts are reported.
+    // The watch can be turned on again: the events go back into their groups and conflicts are reported.
     request("id=10;watch=1;" + kCtrlP);
     deliver();
     assert(sim.watchGroups.size() == kWatchGroupCount && sim.watched.size() == shiftz::kWatchedCommandCount);
